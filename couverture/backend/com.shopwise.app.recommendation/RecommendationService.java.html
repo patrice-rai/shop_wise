@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="fr"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RecommendationService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">com.shopwise.app.recommendation</a> &gt; <span class="el_source">RecommendationService.java</span></div><h1>RecommendationService.java</h1><pre class="source lang-java linenums">package com.shopwise.app.recommendation;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import com.shopwise.app.event.SaleCreatedEvent;
+import com.shopwise.app.exception.InvalidRequestException;
+import com.shopwise.app.exception.NotFoundException;
+import com.shopwise.app.recommendation.engine.CatalogItem;
+import com.shopwise.app.recommendation.engine.RecommendationModel;
+import com.shopwise.app.recommendation.engine.RecommendationTrainer;
+import com.shopwise.app.recommendation.engine.ScoredProduct;
+import com.shopwise.app.recommendation.port.CatalogPort;
+import com.shopwise.app.recommendation.port.SalesHistoryPort;
+
+/**
+ * Orchestre le module : quand réapprendre, et comment répondre.
+ * &lt;p&gt;
+ * Le modèle est gardé en mémoire. Il est réappris dans trois cas : une vente
+ * vient d'être enregistrée, il est plus vieux que la durée de vie configurée
+ * (pour suivre les changements du catalogue), ou un administrateur le demande.
+ */
+@Service
+public class RecommendationService {
+
+	static final int MAX_LIMIT = 50;
+
+	private final CatalogPort catalogPort;
+	private final SalesHistoryPort salesHistoryPort;
+	private final RecommendationTrainer trainer;
+	private final Duration modelTtl;
+	private final Clock clock;
+
+	private volatile TrainedModel current;
+<span class="fc" id="L46">	private volatile boolean stale = true;</span>
+
+	@Autowired
+	public RecommendationService(CatalogPort catalogPort, SalesHistoryPort salesHistoryPort,
+			RecommendationTrainer trainer,
+			@Value(&quot;${shopwise.recommendation.model-ttl:PT1M}&quot;) Duration modelTtl) {
+<span class="fc" id="L52">		this(catalogPort, salesHistoryPort, trainer, modelTtl, Clock.systemUTC());</span>
+<span class="fc" id="L53">	}</span>
+
+	RecommendationService(CatalogPort catalogPort, SalesHistoryPort salesHistoryPort, RecommendationTrainer trainer,
+<span class="fc" id="L56">			Duration modelTtl, Clock clock) {</span>
+<span class="fc" id="L57">		this.catalogPort = catalogPort;</span>
+<span class="fc" id="L58">		this.salesHistoryPort = salesHistoryPort;</span>
+<span class="fc" id="L59">		this.trainer = trainer;</span>
+<span class="fc" id="L60">		this.modelTtl = modelTtl;</span>
+<span class="fc" id="L61">		this.clock = clock;</span>
+<span class="fc" id="L62">	}</span>
+
+	/** Produits à proposer avec un produit donné (US 7). */
+	public List&lt;RecommendationResponse&gt; similarProducts(Long productId, int limit) {
+<span class="fc" id="L66">		checkLimit(limit);</span>
+<span class="fc" id="L67">		TrainedModel trained = model();</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">		if (!trained.model().knows(productId)) {</span>
+			// peut-être un produit créé depuis le dernier apprentissage : on réapprend une fois
+<span class="fc" id="L70">			trained = retrain();</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">			if (!trained.model().knows(productId)) {</span>
+<span class="fc" id="L72">				throw new NotFoundException(&quot;Product not found: &quot; + productId);</span>
+			}
+		}
+<span class="fc" id="L75">		return toResponses(trained, trained.model().similarTo(productId, limit));</span>
+	}
+
+	/** Meilleures ventes du commerce (US 7). */
+	public List&lt;RecommendationResponse&gt; bestSellers(int limit) {
+<span class="fc" id="L80">		checkLimit(limit);</span>
+<span class="fc" id="L81">		TrainedModel trained = model();</span>
+<span class="fc" id="L82">		return toResponses(trained, trained.model().bestSellers(limit));</span>
+	}
+
+	/** Force un nouvel apprentissage et dit sur quelles données il a porté. */
+	public synchronized TrainedModel retrain() {
+<span class="fc" id="L87">		List&lt;CatalogItem&gt; catalog = catalogPort.findAllItems();</span>
+<span class="fc" id="L88">		var history = salesHistoryPort.findAllPurchasedItems();</span>
+<span class="fc" id="L89">		stale = false; // avant l'apprentissage : une vente arrivée pendant le calcul le relancera</span>
+<span class="fc" id="L90">		RecommendationModel model = trainer.train(catalog, history);</span>
+<span class="fc" id="L91">		Map&lt;Long, CatalogItem&gt; byId = catalog.stream().collect(Collectors.toMap(CatalogItem::id, Function.identity()));</span>
+<span class="fc" id="L92">		current = new TrainedModel(model, byId, history.size(), clock.instant());</span>
+<span class="fc" id="L93">		return current;</span>
+	}
+
+	/** Une vente validée rend le modèle périmé ; il sera réappris à la prochaine demande. */
+	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+	public void onSaleCreated(SaleCreatedEvent event) {
+<span class="fc" id="L99">		stale = true;</span>
+<span class="fc" id="L100">	}</span>
+
+	private TrainedModel model() {
+<span class="fc" id="L103">		TrainedModel trained = current;</span>
+<span class="fc bfc" id="L104" title="All 6 branches covered.">		if (trained == null || stale || trained.trainedAt().plus(modelTtl).isBefore(clock.instant())) {</span>
+<span class="fc" id="L105">			return retrain();</span>
+		}
+<span class="fc" id="L107">		return trained;</span>
+	}
+
+	private static void checkLimit(int limit) {
+<span class="fc bfc" id="L111" title="All 4 branches covered.">		if (limit &lt; 1 || limit &gt; MAX_LIMIT) {</span>
+<span class="fc" id="L112">			throw new InvalidRequestException(&quot;limit must be between 1 and &quot; + MAX_LIMIT);</span>
+		}
+<span class="fc" id="L114">	}</span>
+
+	private static List&lt;RecommendationResponse&gt; toResponses(TrainedModel trained, List&lt;ScoredProduct&gt; scored) {
+<span class="fc" id="L117">		return scored.stream().map(product -&gt; {</span>
+<span class="fc" id="L118">			CatalogItem item = trained.catalog().get(product.productId());</span>
+<span class="fc" id="L119">			double rounded = Math.round(product.score() * 10_000.0) / 10_000.0;</span>
+<span class="fc" id="L120">			return new RecommendationResponse(item.id(), item.name(), item.price(), rounded, product.reason());</span>
+<span class="fc" id="L121">		}).toList();</span>
+	}
+
+	/** Un modèle appris et la photo du catalogue sur laquelle il a été appris. */
+<span class="fc" id="L125">	public record TrainedModel(RecommendationModel model, Map&lt;Long, CatalogItem&gt; catalog, int purchaseCount,</span>
+			Instant trainedAt) {
+	}
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

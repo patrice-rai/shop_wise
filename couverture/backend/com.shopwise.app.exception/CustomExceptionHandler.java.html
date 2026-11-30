@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="fr"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CustomExceptionHandler.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">com.shopwise.app.exception</a> &gt; <span class="el_source">CustomExceptionHandler.java</span></div><h1>CustomExceptionHandler.java</h1><pre class="source lang-java linenums">package com.shopwise.app.exception;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+import jakarta.servlet.http.HttpServletRequest;
+
+/**
+ * Point unique où toutes les erreurs deviennent une réponse JSON normalisée
+ * (US 6). Les erreurs de sécurité (401 et 403) y arrivent aussi : les filtres
+ * de Spring Security les lui délèguent (voir le paquet security).
+ */
+@RestControllerAdvice
+<span class="fc" id="L31">public class CustomExceptionHandler {</span>
+
+<span class="fc" id="L33">	private static final Logger log = LoggerFactory.getLogger(CustomExceptionHandler.class);</span>
+
+	@ExceptionHandler(NotFoundException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleNotFound(NotFoundException ex, HttpServletRequest request) {
+<span class="fc" id="L37">		return build(ErrorCode.NOT_FOUND, ex.getMessage(), request);</span>
+	}
+
+	@ExceptionHandler(NoResourceFoundException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleUnknownPath(NoResourceFoundException ex, HttpServletRequest request) {
+<span class="fc" id="L42">		return build(ErrorCode.NOT_FOUND, &quot;Resource not found&quot;, request);</span>
+	}
+
+	@ExceptionHandler(MethodArgumentNotValidException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleValidationExceptions(MethodArgumentNotValidException ex,
+			HttpServletRequest request) {
+<span class="fc" id="L48">		Map&lt;String, String&gt; details = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L49">		ex.getBindingResult().getAllErrors().forEach(error -&gt; {</span>
+<span class="pc bpc" id="L50" title="1 of 2 branches missed.">			String name = error instanceof FieldError fieldError ? fieldError.getField() : error.getObjectName();</span>
+<span class="fc" id="L51">			details.put(name, error.getDefaultMessage());</span>
+<span class="fc" id="L52">		});</span>
+<span class="fc" id="L53">		ErrorResponse body = ErrorResponse.of(ErrorCode.VALIDATION_ERROR, &quot;Request validation failed&quot;,</span>
+<span class="fc" id="L54">				request.getRequestURI(), details);</span>
+<span class="fc" id="L55">		return ResponseEntity.status(ErrorCode.VALIDATION_ERROR.status()).body(body);</span>
+	}
+
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleUnreadableBody(HttpMessageNotReadableException ex,
+			HttpServletRequest request) {
+<span class="fc" id="L61">		return build(ErrorCode.MALFORMED_REQUEST, &quot;Request body is missing or is not valid JSON&quot;, request);</span>
+	}
+
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleTypeMismatch(MethodArgumentTypeMismatchException ex,
+			HttpServletRequest request) {
+<span class="fc" id="L67">		return build(ErrorCode.INVALID_PARAMETER, &quot;Invalid value for parameter '&quot; + ex.getName() + &quot;'&quot;, request);</span>
+	}
+
+	@ExceptionHandler(InvalidRequestException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleInvalidRequest(InvalidRequestException ex,
+			HttpServletRequest request) {
+<span class="fc" id="L73">		return build(ErrorCode.INVALID_PARAMETER, ex.getMessage(), request);</span>
+	}
+
+	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex,
+			HttpServletRequest request) {
+<span class="fc" id="L79">		return build(ErrorCode.METHOD_NOT_ALLOWED, &quot;HTTP method &quot; + ex.getMethod() + &quot; is not supported here&quot;,</span>
+				request);
+	}
+
+	/** 401 : pas de jeton, jeton invalide ou expiré, ou mauvais identifiants. */
+	@ExceptionHandler(AuthenticationException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleAuthentication(AuthenticationException ex,
+			HttpServletRequest request) {
+<span class="fc bfc" id="L87" title="All 2 branches covered.">		String message = ex instanceof BadCredentialsException ? &quot;Invalid username or password&quot;</span>
+<span class="fc" id="L88">				: &quot;Authentication is required: the token is missing, invalid or expired&quot;;</span>
+<span class="fc" id="L89">		ErrorResponse body = ErrorResponse.of(ErrorCode.UNAUTHORIZED, message, request.getRequestURI());</span>
+<span class="fc" id="L90">		return ResponseEntity.status(ErrorCode.UNAUTHORIZED.status()).header(HttpHeaders.WWW_AUTHENTICATE, &quot;Bearer&quot;)</span>
+<span class="fc" id="L91">				.body(body);</span>
+	}
+
+	/** 403 : l'utilisateur est connu mais son rôle ne l'autorise pas (US 4). */
+	@ExceptionHandler(AccessDeniedException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+<span class="fc" id="L97">		return build(ErrorCode.FORBIDDEN, &quot;You do not have permission to perform this action&quot;, request);</span>
+	}
+
+	/** 409 : par exemple supprimer un produit qui figure dans des ventes. */
+	@ExceptionHandler(DataIntegrityViolationException.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleConflict(DataIntegrityViolationException ex,
+			HttpServletRequest request) {
+<span class="fc" id="L104">		return build(ErrorCode.CONFLICT, &quot;The operation conflicts with existing data&quot;, request);</span>
+	}
+
+	@ExceptionHandler(Exception.class)
+	public ResponseEntity&lt;ErrorResponse&gt; handleAll(Exception ex, HttpServletRequest request) {
+<span class="nc" id="L109">		log.error(&quot;Unexpected error&quot;, ex);</span>
+<span class="nc" id="L110">		return build(ErrorCode.INTERNAL_ERROR, &quot;An unexpected error occurred&quot;, request);</span>
+	}
+
+	private ResponseEntity&lt;ErrorResponse&gt; build(ErrorCode code, String message, HttpServletRequest request) {
+<span class="fc" id="L114">		return ResponseEntity.status(code.status()).body(ErrorResponse.of(code, message, request.getRequestURI()));</span>
+	}
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

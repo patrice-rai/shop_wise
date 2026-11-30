@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="fr"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TokenService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">com.shopwise.app.security</a> &gt; <span class="el_source">TokenService.java</span></div><h1>TokenService.java</h1><pre class="source lang-java linenums">package com.shopwise.app.security;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.stereotype.Service;
+
+/** Délivre un jeton d'accès à un utilisateur qui vient de s'authentifier. */
+@Service
+public class TokenService {
+
+	static final String ISSUER = &quot;shopwise&quot;;
+	private static final String ROLE_PREFIX = &quot;ROLE_&quot;;
+
+	private final JwtEncoder encoder;
+	private final Duration validity;
+	private final Clock clock;
+
+	@Autowired
+	public TokenService(JwtEncoder encoder,
+			@Value(&quot;${shopwise.security.jwt.validity:PT1H}&quot;) Duration validity) {
+<span class="fc" id="L33">		this(encoder, validity, Clock.systemUTC());</span>
+<span class="fc" id="L34">	}</span>
+
+<span class="fc" id="L36">	TokenService(JwtEncoder encoder, Duration validity, Clock clock) {</span>
+<span class="fc" id="L37">		this.encoder = encoder;</span>
+<span class="fc" id="L38">		this.validity = validity;</span>
+<span class="fc" id="L39">		this.clock = clock;</span>
+<span class="fc" id="L40">	}</span>
+
+	public IssuedToken issue(Authentication authentication) {
+<span class="fc" id="L43">		Instant now = clock.instant();</span>
+<span class="fc" id="L44">		Instant expiresAt = now.plus(validity);</span>
+		// On ne garde que les rôles : Spring Security ajoute aussi des autorités techniques
+		// (par exemple FACTOR_PASSWORD, « s'est connecté par mot de passe ») qui n'ont rien à faire dans le jeton.
+<span class="fc" id="L47">		List&lt;String&gt; roles = authentication.getAuthorities().stream()</span>
+<span class="fc" id="L48">				.map(GrantedAuthority::getAuthority)</span>
+<span class="fc" id="L49">				.filter(authority -&gt; authority.startsWith(ROLE_PREFIX))</span>
+<span class="fc" id="L50">				.map(authority -&gt; authority.substring(ROLE_PREFIX.length()))</span>
+<span class="fc" id="L51">				.sorted()</span>
+<span class="fc" id="L52">				.toList();</span>
+
+<span class="fc" id="L54">		JwtClaimsSet claims = JwtClaimsSet.builder()</span>
+<span class="fc" id="L55">				.issuer(ISSUER)</span>
+<span class="fc" id="L56">				.subject(authentication.getName())</span>
+<span class="fc" id="L57">				.issuedAt(now)</span>
+<span class="fc" id="L58">				.expiresAt(expiresAt)</span>
+<span class="fc" id="L59">				.claim(JwtConfig.ROLES_CLAIM, roles)</span>
+<span class="fc" id="L60">				.build();</span>
+<span class="fc" id="L61">		JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();</span>
+<span class="fc" id="L62">		String value = encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();</span>
+<span class="fc" id="L63">		return new IssuedToken(value, expiresAt, roles);</span>
+	}
+
+	/** Un jeton délivré, avec sa date d'expiration et les rôles qu'il porte. */
+<span class="fc" id="L67">	public record IssuedToken(String value, Instant expiresAt, List&lt;String&gt; roles) {</span>
+	}
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

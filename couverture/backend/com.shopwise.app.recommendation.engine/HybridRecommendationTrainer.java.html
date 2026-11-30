@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="fr"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HybridRecommendationTrainer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">com.shopwise.app.recommendation.engine</a> &gt; <span class="el_source">HybridRecommendationTrainer.java</span></div><h1>HybridRecommendationTrainer.java</h1><pre class="source lang-java linenums">package com.shopwise.app.recommendation.engine;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.apache.commons.math3.linear.RealVector;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/**
+ * Apprentissage hybride : filtrage collaboratif entre produits, complété par
+ * la ressemblance des textes quand un produit a trop peu de ventes.
+ *
+ * &lt;ol&gt;
+ * &lt;li&gt;&lt;b&gt;Filtrage collaboratif&lt;/b&gt; : deux produits sont proches s'ils
+ * apparaissent dans les mêmes tickets. Mesure : cosinus entre leurs colonnes
+ * de la matrice ticket × produit, soit co(i,j) / √(n(i) × n(j)).&lt;/li&gt;
+ * &lt;li&gt;&lt;b&gt;Contenu&lt;/b&gt; : cosinus entre les vecteurs TF-IDF du nom et de la
+ * description.&lt;/li&gt;
+ * &lt;li&gt;&lt;b&gt;Mélange&lt;/b&gt; : note = α × collaboratif + (1 − α) × contenu, avec
+ * α = n(i) / (n(i) + k). Plus un produit a de ventes, plus on fait confiance
+ * aux ventes ; un produit tout neuf (n = 0) s'appuie seulement sur son texte.
+ * C'est la réponse au « démarrage à froid ».&lt;/li&gt;
+ * &lt;/ol&gt;
+ */
+@Component
+public class HybridRecommendationTrainer implements RecommendationTrainer {
+
+	private final double smoothing;
+
+	/**
+	 * @param smoothing le k de la formule : nombre de ventes à partir duquel les
+	 *                  ventes pèsent autant que le texte
+	 */
+<span class="fc" id="L40">	public HybridRecommendationTrainer(@Value(&quot;${shopwise.recommendation.smoothing:3}&quot;) double smoothing) {</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">		if (smoothing &lt;= 0) {</span>
+<span class="fc" id="L42">			throw new IllegalArgumentException(&quot;smoothing must be positive&quot;);</span>
+		}
+<span class="fc" id="L44">		this.smoothing = smoothing;</span>
+<span class="fc" id="L45">	}</span>
+
+	@Override
+	public RecommendationModel train(List&lt;CatalogItem&gt; catalog, List&lt;PurchasedItem&gt; history) {
+<span class="fc" id="L49">		List&lt;CatalogItem&gt; items = catalog.stream().sorted(Comparator.comparing(CatalogItem::id)).toList();</span>
+<span class="fc" id="L50">		int n = items.size();</span>
+<span class="fc" id="L51">		Map&lt;Long, Integer&gt; indexOf = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">		for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L53">			indexOf.put(items.get(i).id(), i);</span>
+		}
+
+		// 1. regrouper l'historique en tickets et compter les unités vendues
+<span class="fc" id="L57">		Map&lt;Long, Set&lt;Integer&gt;&gt; baskets = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L58">		long[] unitsSold = new long[n];</span>
+<span class="fc bfc" id="L59" title="All 2 branches covered.">		for (PurchasedItem purchase : history) {</span>
+<span class="fc" id="L60">			Integer index = indexOf.get(purchase.productId());</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">			if (index == null) {</span>
+<span class="fc" id="L62">				continue; // produit retiré du catalogue depuis</span>
+			}
+<span class="fc" id="L64">			baskets.computeIfAbsent(purchase.saleId(), id -&gt; new HashSet&lt;&gt;()).add(index);</span>
+<span class="fc" id="L65">			unitsSold[index] += purchase.quantity();</span>
+<span class="fc" id="L66">		}</span>
+
+		// 2. support (nombre de tickets par produit) et co-occurrences
+<span class="fc" id="L69">		int[] support = new int[n];</span>
+<span class="fc" id="L70">		int[][] together = new int[n][n];</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">		for (Set&lt;Integer&gt; basket : baskets.values()) {</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">			for (int i : basket) {</span>
+<span class="fc" id="L73">				support[i]++;</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">				for (int j : basket) {</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">					if (i != j) {</span>
+<span class="fc" id="L76">						together[i][j]++;</span>
+					}
+<span class="fc" id="L78">				}</span>
+<span class="fc" id="L79">			}</span>
+<span class="fc" id="L80">		}</span>
+
+		// 3. vecteurs de texte
+<span class="fc" id="L83">		List&lt;RealVector&gt; textVectors = TfIdfVectorizer.vectorize(items.stream().map(CatalogItem::text).toList());</span>
+
+		// 4. pour chaque produit, classer tous les autres
+<span class="fc" id="L86">		Map&lt;Long, List&lt;ScoredProduct&gt;&gt; neighbours = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">		for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L88">			double alpha = support[i] / (support[i] + smoothing);</span>
+<span class="fc" id="L89">			List&lt;ScoredProduct&gt; ranked = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">			for (int j = 0; j &lt; n; j++) {</span>
+<span class="fc bfc" id="L91" title="All 2 branches covered.">				if (i == j) {</span>
+<span class="fc" id="L92">					continue;</span>
+				}
+<span class="fc bfc" id="L94" title="All 2 branches covered.">				double collaborative = together[i][j] == 0 ? 0</span>
+<span class="fc" id="L95">						: together[i][j] / Math.sqrt((double) support[i] * support[j]);</span>
+<span class="fc" id="L96">				double content = TfIdfVectorizer.cosine(textVectors.get(i), textVectors.get(j));</span>
+<span class="fc" id="L97">				double score = alpha * collaborative + (1 - alpha) * content;</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">				if (score &gt; 0) {</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">					RecommendationReason reason = collaborative &gt; 0 ? RecommendationReason.FREQUENTLY_BOUGHT_TOGETHER</span>
+<span class="fc" id="L100">							: RecommendationReason.SIMILAR_PRODUCT;</span>
+<span class="fc" id="L101">					ranked.add(new ScoredProduct(items.get(j).id(), score, reason));</span>
+				}
+			}
+<span class="fc" id="L104">			ranked.sort(BY_SCORE_THEN_ID);</span>
+<span class="fc" id="L105">			neighbours.put(items.get(i).id(), List.copyOf(ranked));</span>
+		}
+
+		// 5. meilleures ventes, notées de 0 à 1 par rapport au premier
+<span class="fc" id="L109">		long best = 0;</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">		for (long units : unitsSold) {</span>
+<span class="fc" id="L111">			best = Math.max(best, units);</span>
+		}
+<span class="fc" id="L113">		List&lt;ScoredProduct&gt; bestSellers = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">		for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">			if (unitsSold[i] &gt; 0) {</span>
+<span class="fc" id="L116">				bestSellers.add(new ScoredProduct(items.get(i).id(), (double) unitsSold[i] / best,</span>
+						RecommendationReason.BEST_SELLER));
+			}
+		}
+<span class="fc" id="L120">		bestSellers.sort(BY_SCORE_THEN_ID);</span>
+
+<span class="fc" id="L122">		return new HybridRecommendationModel(neighbours, List.copyOf(bestSellers));</span>
+	}
+
+	/** Note décroissante ; à note égale, l'identifiant départage pour un résultat stable. */
+<span class="fc" id="L126">	private static final Comparator&lt;ScoredProduct&gt; BY_SCORE_THEN_ID = Comparator</span>
+<span class="fc" id="L127">			.comparingDouble(ScoredProduct::score).reversed().thenComparing(ScoredProduct::productId);</span>
+
+	/** Le modèle appris : de simples listes déjà triées, donc une lecture immédiate. */
+<span class="fc" id="L130">	private record HybridRecommendationModel(Map&lt;Long, List&lt;ScoredProduct&gt;&gt; neighbours,</span>
+			List&lt;ScoredProduct&gt; bestSellers) implements RecommendationModel {
+
+		@Override
+		public boolean knows(Long productId) {
+<span class="fc" id="L135">			return neighbours.containsKey(productId);</span>
+		}
+
+		@Override
+		public List&lt;ScoredProduct&gt; similarTo(Long productId, int limit) {
+<span class="fc" id="L140">			return neighbours.getOrDefault(productId, List.of()).stream().limit(limit).toList();</span>
+		}
+
+		@Override
+		public List&lt;ScoredProduct&gt; bestSellers(int limit) {
+<span class="fc" id="L145">			return bestSellers.stream().limit(limit).toList();</span>
+		}
+
+	}
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>ShopWise : schéma de la base de données</title>
+<style>
+  @page { size: A4 landscape; margin: 14mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1c2430; margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 2mm; }
+  p.sub { margin: 0 0 6mm; color: #4a5568; font-size: 10.5pt; }
+  .board { position: relative; width: 268mm; height: 118mm; }
+  table.t { position: absolute; border-collapse: collapse; font-size: 9.5pt; background: #fff; }
+  table.t th { background: #1f3a5f; color: #fff; text-align: left; padding: 2mm 3mm; font-size: 11pt; }
+  table.t td { border: 0.3mm solid #c4ccd6; padding: 1.2mm 3mm; white-space: nowrap; }
+  table.t td.k { font-weight: 600; color: #9a5b00; width: 9mm; }
+  table.t td.ty { color: #4a5568; }
+  table.t.new th { background: #17694a; }
+  #products { left: 0; top: 4mm; width: 74mm; }
+  #lines { left: 92mm; top: 4mm; width: 80mm; }
+  #sales { left: 196mm; top: 4mm; width: 72mm; }
+  #users { left: 196mm; top: 70mm; width: 72mm; }
+  .link { position: absolute; border-top: 0.5mm solid #1c2430; height: 0; font-size: 9pt; font-weight: 600; }
+  .link span { position: absolute; top: -5.2mm; }
+  .link .a { left: 1mm; } .link .b { right: 1mm; }
+  #l1 { left: 79.4mm; width: 12.5mm; top: 30.5mm; }
+  #l2 { left: 176.2mm; width: 19.7mm; top: 24mm; }
+  ul { font-size: 10pt; line-height: 1.45; margin: 2mm 0 0; padding-left: 5mm; }
+  .legend { font-size: 9.5pt; color: #4a5568; margin-top: 2mm; }
+  .sq { display: inline-block; width: 3.2mm; height: 3.2mm; vertical-align: -0.4mm; margin-right: 1.2mm; }
+</style>
+</head>
+<body>
+<h1>ShopWise : schéma de la base de données</h1>
+<p class="sub">Module Ventes et comptes utilisateurs, ajoutés au catalogue d'origine. Script de création : <b>bdd/script.sql</b>.</p>
+
+<div class="board">
+  <div class="link" id="l1"><span class="a">1</span><span class="b">0..n</span></div>
+  <div class="link" id="l2"><span class="a">1..n</span><span class="b">1</span></div>
+
+  <table class="t" id="products">
+    <tr><th colspan="3">PRODUCTS (existant)</th></tr>
+    <tr><td class="k">PK</td><td>id</td><td class="ty">BIGINT</td></tr>
+    <tr><td class="k"></td><td>name</td><td class="ty">VARCHAR(100) NOT NULL</td></tr>
+    <tr><td class="k"></td><td>description</td><td class="ty">VARCHAR(500)</td></tr>
+    <tr><td class="k"></td><td>price</td><td class="ty">NUMERIC(10,2) NOT NULL</td></tr>
+    <tr><td class="k"></td><td>created_at</td><td class="ty">TIMESTAMP</td></tr>
+    <tr><td class="k"></td><td>updated_at</td><td class="ty">TIMESTAMP</td></tr>
+  </table>
+
+  <table class="t new" id="lines">
+    <tr><th colspan="3">SALE_LINES (nouveau)</th></tr>
+    <tr><td class="k">PK</td><td>id</td><td class="ty">BIGINT</td></tr>
+    <tr><td class="k">FK</td><td>sale_id</td><td class="ty">BIGINT NOT NULL</td></tr>
+    <tr><td class="k">FK</td><td>product_id</td><td class="ty">BIGINT NOT NULL</td></tr>
+    <tr><td class="k"></td><td>product_name</td><td class="ty">VARCHAR(100) NOT NULL</td></tr>
+    <tr><td class="k"></td><td>quantity</td><td class="ty">INTEGER NOT NULL, &gt; 0</td></tr>
+    <tr><td class="k"></td><td>unit_price</td><td class="ty">NUMERIC(10,2) NOT NULL</td></tr>
+    <tr><td class="k"></td><td>line_total</td><td class="ty">NUMERIC(12,2) NOT NULL</td></tr>
+  </table>
+
+  <table class="t new" id="sales">
+    <tr><th colspan="3">SALES (nouveau)</th></tr>
+    <tr><td class="k">PK</td><td>id</td><td class="ty">BIGINT</td></tr>
+    <tr><td class="k"></td><td>sold_at</td><td class="ty">TIMESTAMP NOT NULL</td></tr>
+    <tr><td class="k"></td><td>total_amount</td><td class="ty">NUMERIC(12,2) NOT NULL</td></tr>
+    <tr><td class="k"></td><td>created_by</td><td class="ty">VARCHAR(100)</td></tr>
+  </table>
+
+  <table class="t new" id="users">
+    <tr><th colspan="3">APP_USERS (nouveau)</th></tr>
+    <tr><td class="k">PK</td><td>id</td><td class="ty">BIGINT</td></tr>
+    <tr><td class="k">UK</td><td>username</td><td class="ty">VARCHAR(100) NOT NULL</td></tr>
+    <tr><td class="k"></td><td>password_hash</td><td class="ty">VARCHAR(100) NOT NULL</td></tr>
+    <tr><td class="k"></td><td>role</td><td class="ty">VARCHAR(20) NOT NULL</td></tr>
+  </table>
+</div>
+
+<p class="legend"><span class="sq" style="background:#1f3a5f"></span>table d'origine &nbsp;&nbsp; <span class="sq" style="background:#17694a"></span>table ajoutée &nbsp;&nbsp; PK : clé primaire &nbsp; FK : clé étrangère &nbsp; UK : valeur unique</p>
+<ul>
+  <li><b>Une vente a une ou plusieurs lignes</b> ; une ligne appartient à une seule vente et désigne un seul produit.</li>
+  <li><b>product_name et unit_price sont recopiés dans la ligne</b> au moment de la vente : si le commerçant change un prix ensuite, les anciennes ventes gardent le prix réellement payé.</li>
+  <li><b>total_amount et line_total sont calculés par l'application</b>, jamais envoyés par l'appelant.</li>
+  <li><b>Un produit qui figure dans une vente ne peut pas être supprimé</b> (clé étrangère) : l'API répond 409.</li>
+  <li><b>created_by</b> contient l'identifiant de connexion, sans clé étrangère : la vente reste lisible même si le compte disparaît.</li>
+</ul>
+</body>
+</html>

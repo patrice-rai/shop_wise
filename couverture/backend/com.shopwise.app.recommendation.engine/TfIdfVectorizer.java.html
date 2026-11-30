@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="fr"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TfIdfVectorizer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">com.shopwise.app.recommendation.engine</a> &gt; <span class="el_source">TfIdfVectorizer.java</span></div><h1>TfIdfVectorizer.java</h1><pre class="source lang-java linenums">package com.shopwise.app.recommendation.engine;
+
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.apache.commons.math3.linear.ArrayRealVector;
+import org.apache.commons.math3.linear.RealVector;
+
+/**
+ * Transforme des textes en vecteurs TF-IDF.
+ * &lt;p&gt;
+ * Chaque mot du vocabulaire est une dimension. Un mot pèse lourd dans un texte
+ * s'il y est fréquent (TF) et s'il est rare dans les autres textes (IDF) : le
+ * mot « smartphone », présent partout, compte peu ; « iphone » compte beaucoup.
+ */
+public final class TfIdfVectorizer {
+
+	/** Mots trop courants pour dire quelque chose d'un produit (anglais et français). */
+<span class="fc" id="L25">	private static final Set&lt;String&gt; STOP_WORDS = Set.of(&quot;the&quot;, &quot;and&quot;, &quot;for&quot;, &quot;with&quot;, &quot;of&quot;, &quot;to&quot;, &quot;in&quot;, &quot;on&quot;, &quot;an&quot;,</span>
+			&quot;le&quot;, &quot;la&quot;, &quot;les&quot;, &quot;de&quot;, &quot;des&quot;, &quot;du&quot;, &quot;un&quot;, &quot;une&quot;, &quot;et&quot;, &quot;pour&quot;, &quot;avec&quot;, &quot;en&quot;, &quot;au&quot;, &quot;aux&quot;);
+
+	private TfIdfVectorizer() {
+	}
+
+	/** Découpe un texte en mots : minuscules, sans accents, sans ponctuation, sans mots vides. */
+	public static List&lt;String&gt; tokenize(String text) {
+<span class="fc bfc" id="L33" title="All 4 branches covered.">		if (text == null || text.isBlank()) {</span>
+<span class="fc" id="L34">			return List.of();</span>
+		}
+<span class="fc" id="L36">		String normalized = Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll(&quot;\\p{M}&quot;, &quot;&quot;).toLowerCase();</span>
+<span class="fc" id="L37">		List&lt;String&gt; tokens = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L38" title="All 2 branches covered.">		for (String token : normalized.split(&quot;[^a-z0-9]+&quot;)) {</span>
+<span class="fc bfc" id="L39" title="All 4 branches covered.">			if (token.length() &gt;= 2 &amp;&amp; !STOP_WORDS.contains(token)) {</span>
+<span class="fc" id="L40">				tokens.add(token);</span>
+			}
+		}
+<span class="fc" id="L43">		return tokens;</span>
+	}
+
+	/**
+	 * @param documents les textes, dans l'ordre
+	 * @return un vecteur par texte, dans le même ordre, tous de la même dimension
+	 */
+	public static List&lt;RealVector&gt; vectorize(List&lt;String&gt; documents) {
+<span class="fc" id="L51">		List&lt;List&lt;String&gt;&gt; tokenized = documents.stream().map(TfIdfVectorizer::tokenize).toList();</span>
+
+		// vocabulaire et nombre de documents contenant chaque mot
+<span class="fc" id="L54">		Map&lt;String, Integer&gt; vocabulary = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L55">		Map&lt;String, Integer&gt; documentFrequency = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">		for (List&lt;String&gt; tokens : tokenized) {</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">			for (String token : new HashSet&lt;&gt;(tokens)) {</span>
+<span class="fc" id="L58">				vocabulary.putIfAbsent(token, vocabulary.size());</span>
+<span class="fc" id="L59">				documentFrequency.merge(token, 1, Integer::sum);</span>
+<span class="fc" id="L60">			}</span>
+<span class="fc" id="L61">		}</span>
+
+<span class="fc" id="L63">		int documentCount = documents.size();</span>
+<span class="fc" id="L64">		List&lt;RealVector&gt; vectors = new ArrayList&lt;&gt;(documentCount);</span>
+<span class="fc bfc" id="L65" title="All 2 branches covered.">		for (List&lt;String&gt; tokens : tokenized) {</span>
+<span class="fc" id="L66">			double[] weights = new double[vocabulary.size()];</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">			for (String token : tokens) {</span>
+<span class="fc" id="L68">				weights[vocabulary.get(token)] += 1.0 / tokens.size(); // fréquence dans le texte</span>
+<span class="fc" id="L69">			}</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">			for (Map.Entry&lt;String, Integer&gt; entry : vocabulary.entrySet()) {</span>
+<span class="fc" id="L71">				int index = entry.getValue();</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">				if (weights[index] &gt; 0) {</span>
+					// IDF lissé : jamais nul, jamais de division par zéro
+<span class="fc" id="L74">					double idf = Math.log((1.0 + documentCount) / (1.0 + documentFrequency.get(entry.getKey()))) + 1.0;</span>
+<span class="fc" id="L75">					weights[index] *= idf;</span>
+				}
+<span class="fc" id="L77">			}</span>
+<span class="fc" id="L78">			vectors.add(new ArrayRealVector(weights, false));</span>
+<span class="fc" id="L79">		}</span>
+<span class="fc" id="L80">		return vectors;</span>
+	}
+
+	/** Cosinus de l'angle entre deux vecteurs : 1 = même direction, 0 = rien en commun. */
+	public static double cosine(RealVector a, RealVector b) {
+<span class="fc" id="L85">		double norms = a.getNorm() * b.getNorm();</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">		return norms == 0 ? 0 : a.dotProduct(b) / norms;</span>
+	}
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

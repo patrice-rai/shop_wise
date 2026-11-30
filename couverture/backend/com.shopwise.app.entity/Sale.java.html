@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="fr"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Sale.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">app</a> &gt; <a href="index.source.html" class="el_package">com.shopwise.app.entity</a> &gt; <span class="el_source">Sale.java</span></div><h1>Sale.java</h1><pre class="source lang-java linenums">package com.shopwise.app.entity;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+
+/**
+ * Une vente : un ticket de caisse composé d'une ou plusieurs lignes.
+ * &lt;p&gt;
+ * Le total n'est jamais fourni par l'appelant : il est recalculé à chaque
+ * ajout de ligne (US 1, « le total est calculé automatiquement »).
+ */
+@Entity
+@Table(name = &quot;SALES&quot;)
+public class Sale {
+
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	private Long id;
+
+	@Column(nullable = false)
+	private LocalDateTime soldAt;
+
+<span class="fc" id="L35">	@Column(nullable = false, precision = 12, scale = 2)</span>
+<span class="fc" id="L36">	private BigDecimal totalAmount = BigDecimal.ZERO.setScale(2);</span>
+
+	/** Identifiant de l'utilisateur qui a enregistré la vente (traçabilité, US 5). */
+	@Column(length = 100)
+	private String createdBy;
+
+<span class="fc" id="L42">	@OneToMany(mappedBy = &quot;sale&quot;, cascade = CascadeType.ALL, orphanRemoval = true)</span>
+	private List&lt;SaleLine&gt; lines = new ArrayList&lt;&gt;();
+
+<span class="fc" id="L45">	public Sale() {</span>
+<span class="fc" id="L46">	}</span>
+
+	/** Ajoute une ligne, la rattache à la vente et met le total à jour. */
+	public void addLine(SaleLine line) {
+<span class="fc" id="L50">		line.setSale(this);</span>
+<span class="fc" id="L51">		lines.add(line);</span>
+<span class="fc" id="L52">		totalAmount = totalAmount.add(line.getLineTotal());</span>
+<span class="fc" id="L53">	}</span>
+
+	/** Nombre total d'articles vendus, toutes lignes confondues. */
+	public int getTotalQuantity() {
+<span class="fc" id="L57">		return lines.stream().mapToInt(SaleLine::getQuantity).sum();</span>
+	}
+
+	public Long getId() {
+<span class="fc" id="L61">		return id;</span>
+	}
+
+	public void setId(Long id) {
+<span class="fc" id="L65">		this.id = id;</span>
+<span class="fc" id="L66">	}</span>
+
+	public LocalDateTime getSoldAt() {
+<span class="fc" id="L69">		return soldAt;</span>
+	}
+
+	public void setSoldAt(LocalDateTime soldAt) {
+<span class="fc" id="L73">		this.soldAt = soldAt;</span>
+<span class="fc" id="L74">	}</span>
+
+	public BigDecimal getTotalAmount() {
+<span class="fc" id="L77">		return totalAmount;</span>
+	}
+
+	public String getCreatedBy() {
+<span class="fc" id="L81">		return createdBy;</span>
+	}
+
+	public void setCreatedBy(String createdBy) {
+<span class="fc" id="L85">		this.createdBy = createdBy;</span>
+<span class="fc" id="L86">	}</span>
+
+	/** Les lignes ne se modifient que par {@link #addLine(SaleLine)}. */
+	public List&lt;SaleLine&gt; getLines() {
+<span class="fc" id="L90">		return Collections.unmodifiableList(lines);</span>
+	}
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>
